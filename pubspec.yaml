@@ -36,16 +36,18 @@ platforms:
   web:
 
 screenshots:
-  - description: 'Hero — native-feeling virtual keyboard for Flutter.'
-    path: assets/showcase/hero.png
-  - description: 'Standard mobile keyboard.'
+  - description: 'Interactive playground and virtual keyboard preview.'
+    path: assets/showcase/hero_playground.png
+  - description: 'Standard mobile QWERTY keyboard in light theme.'
     path: assets/showcase/mobile_standard.png
-  - description: 'Emoji panel.'
-    path: assets/showcase/mobile_emoji.png
-  - description: 'Desktop (Windows OSK style) keyboard.'
+  - description: 'Password input and virtual keyboard in dark theme.'
+    path: assets/showcase/mobile_dark_password.png
+  - description: 'Localized keyboard with runtime layout picker.'
+    path: assets/showcase/mobile_multilingual.png
+  - description: 'Offline CJK IME candidate bar for Pinyin input.'
+    path: assets/showcase/cjk_ime.png
+  - description: 'Desktop 100% full-size keyboard layout.'
     path: assets/showcase/desktop_keyboard.png
-  - description: 'Integrated clipboard history trigger.'
-    path: assets/showcase/clipboard_trigger.png
-  - description: 'Clipboard history panel with pinned snippets.'
-    path: assets/showcase/clipboard_history.png
+  - description: 'Integrated clipboard history panel.'
+    path: assets/showcase/mobile_clipboard.png
 

@@ -1,610 +1,858 @@
-// Generates the README / pub.dev showcase images from the *real* package
-// widgets (KeyboardView + layouts + theme), composed with premium framing.
+// Generates the curated README / pub.dev showcase screenshots from real
+// package widgets (VKeyboardScope, VTextField, KeyboardView, DesktopFullKeyboard,
+// ClipboardHistoryPanel, VKeyboardLayoutPickerPanel, and ExampleApp).
 //
-// Run on a real engine so fonts/icons render:
-//   cd example
-//   flutter test integration_test/showcase_test.dart -d windows
+// Run from `example/`:
+//   flutter test integration_test/showcase_test.dart
 //
-// PNGs are written to ../assets/showcase/.
+// Output PNGs are written to ../assets/showcase/.
 import 'dart:io';
 import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:integration_test/integration_test.dart';
 import 'package:flutter_v_keyboard/flutter_v_keyboard.dart';
 import 'package:virtual_keyboard_example/main.dart';
 
-const _accent = Color(0xFF6366F1);
+const _accent = Color(0xFF2563EB);
+
 final _outDir = Directory('../assets/showcase').existsSync()
     ? '../assets/showcase'
     : (Directory('assets/showcase').existsSync()
         ? 'assets/showcase'
-        : '/Users/tegar/Dev/Projects/v_keyboard/assets/showcase');
+        : '${Directory.current.path}/assets/showcase');
 
 void main() {
-  IntegrationTestWidgetsFlutterBinding.ensureInitialized();
+  TestWidgetsFlutterBinding.ensureInitialized();
 
-  testWidgets('generate showcase images', (tester) async {
+  setUpAll(() async {
+    await _loadShowcaseFonts();
+  });
+
+  testWidgets('generate showcase screenshots', (tester) async {
     Directory(_outDir).createSync(recursive: true);
 
     for (final scene in _scenes()) {
-      await _shoot(tester, scene);
+      await _captureScene(tester, scene);
     }
   });
 }
 
+Future<void> _loadShowcaseFonts() async {
+  final materialFontsDir = _findMaterialFontsDir();
+  if (materialFontsDir == null) return;
+
+  final icons = File('${materialFontsDir.path}/MaterialIcons-Regular.otf');
+  if (icons.existsSync()) {
+    final loader = FontLoader('MaterialIcons');
+    loader.addFont(Future.value(ByteData.sublistView(icons.readAsBytesSync())));
+    await loader.load();
+  }
+
+  final cachedFontBytes = <Uint8List>[];
+  for (final fileName in const [
+    'Roboto-Regular.ttf',
+    'Roboto-Medium.ttf',
+    'Roboto-Bold.ttf',
+  ]) {
+    final f = File('${materialFontsDir.path}/$fileName');
+    if (f.existsSync()) cachedFontBytes.add(f.readAsBytesSync());
+  }
+  for (final sysPath in const [
+    '/System/Library/Fonts/Hiragino Sans GB.ttc',
+    '/System/Library/Fonts/Apple Symbols.ttf',
+  ]) {
+    final f = File(sysPath);
+    if (f.existsSync()) cachedFontBytes.add(f.readAsBytesSync());
+  }
+  if (cachedFontBytes.isEmpty) return;
+
+  for (final family in const [
+    'Roboto',
+    '-apple-system',
+    'SF Pro Text',
+    'SF Pro',
+    'Segoe UI',
+    'Helvetica Neue',
+    'Arial',
+    'sans-serif',
+    '.AppleSystemUIFont',
+  ]) {
+    final loader = FontLoader(family);
+    for (final bytes in cachedFontBytes) {
+      loader.addFont(Future.value(ByteData.sublistView(bytes)));
+    }
+    await loader.load();
+  }
+}
+
+Directory? _findMaterialFontsDir() {
+  // Walk up from `flutter_tester` executable inside `<flutter>/bin/cache/artifacts/...`
+  var dir = File(Platform.resolvedExecutable).parent;
+  for (var i = 0; i < 6; i++) {
+    final candidate = Directory('${dir.path}/material_fonts');
+    if (candidate.existsSync()) return candidate;
+    final binCandidate =
+        Directory('${dir.path}/bin/cache/artifacts/material_fonts');
+    if (binCandidate.existsSync()) return binCandidate;
+    dir = dir.parent;
+  }
+  final flutterRoot = Platform.environment['FLUTTER_ROOT'];
+  if (flutterRoot != null) {
+    final candidate =
+        Directory('$flutterRoot/bin/cache/artifacts/material_fonts');
+    if (candidate.existsSync()) return candidate;
+  }
+  return null;
+}
+
 // ---------------------------------------------------------------------------
-// Capture
+// Capture runner
 // ---------------------------------------------------------------------------
 
 class _Scene {
-  _Scene(this.name, this.size, this.build, {this.dpr = 2.5});
+  _Scene(
+    this.name,
+    this.size,
+    this.build, {
+    this.dpr = 2.0,
+    this.afterPump,
+  });
+
   final String name;
   final Size size;
   final Widget Function() build;
   final double dpr;
+  final Future<void> Function(WidgetTester tester)? afterPump;
 }
 
-Future<void> _shoot(WidgetTester tester, _Scene scene) async {
-  final key = GlobalKey();
+Future<void> _captureScene(WidgetTester tester, _Scene scene) async {
+  final boundaryKey = GlobalKey();
   tester.view.physicalSize = scene.size * scene.dpr;
   tester.view.devicePixelRatio = scene.dpr;
   addTearDown(tester.view.reset);
 
-  final childWidget = scene.build();
-  if (childWidget is ExampleApp) {
-    await tester.pumpWidget(
-      RepaintBoundary(
-        key: key,
-        child: childWidget,
+  await tester.pumpWidget(
+    RepaintBoundary(
+      key: boundaryKey,
+      child: MediaQuery(
+        data: MediaQueryData(size: scene.size, devicePixelRatio: scene.dpr),
+        child: scene.build(),
       ),
-    );
-  } else {
-    await tester.pumpWidget(
-      MaterialApp(
-        debugShowCheckedModeBanner: false,
-        home: Scaffold(
-          backgroundColor: Colors.transparent,
-          body: RepaintBoundary(
-            key: key,
-            child: MediaQuery(
-              data: MediaQueryData(size: scene.size, devicePixelRatio: scene.dpr),
-              child: Directionality(
-                textDirection: TextDirection.ltr,
-                child: childWidget,
-              ),
+    ),
+  );
+  await tester.pumpAndSettle();
+
+  if (scene.afterPump != null) {
+    await scene.afterPump!(tester);
+    await tester.pumpAndSettle();
+  }
+
+  final bytes = await tester.runAsync(() async {
+    final boundary =
+        boundaryKey.currentContext!.findRenderObject()! as RenderRepaintBoundary;
+    final image = await boundary.toImage(pixelRatio: scene.dpr);
+    final data = await image.toByteData(format: ui.ImageByteFormat.png);
+    return data!.buffer.asUint8List();
+  });
+  final outPath = '$_outDir/${scene.name}.png';
+  File(outPath).writeAsBytesSync(bytes!);
+  // ignore: avoid_print
+  print('wrote $outPath (${scene.size.width.toInt()}x${scene.size.height.toInt()} @${scene.dpr}x)');
+}
+
+// ---------------------------------------------------------------------------
+// Curated screenshot collection (8 focused scenes)
+// ---------------------------------------------------------------------------
+
+const _portraitSize = Size(400, 580);
+const _desktopSize = Size(1240, 730);
+
+List<_Scene> _scenes() => [
+      // 1. Hero — Interactive playground app (compact landscape)
+      _Scene(
+        'hero_playground',
+        _desktopSize,
+        () => const ExampleApp(
+          initialTab: 0,
+          initialDarkMode: true,
+          initialLayoutId: 'en_US',
+          persistLayoutSelection: false,
+        ),
+        dpr: 1.5,
+        afterPump: (tester) async {
+          final field = tester.widget<VTextField>(find.byType(VTextField).first);
+          field.controller?.value = const TextEditingValue(
+            text: 'Deploying v0.3.7 build',
+            selection: TextSelection.collapsed(offset: 23),
+          );
+        },
+      ),
+
+      // 2. Standard mobile keyboard (Light theme)
+      _Scene(
+        'mobile_standard',
+        _portraitSize,
+        () => const _RealMobileDemo(
+          dark: false,
+          title: 'New Message',
+          fields: [
+            _DemoFieldSpec(
+              label: 'To',
+              initialText: 'release-team@acme.dev',
+              type: VKeyboardType.email,
             ),
+            _DemoFieldSpec(
+              label: 'Message',
+              initialText: 'All checks passed on CI.',
+              type: VKeyboardType.standard,
+              autofocus: true,
+            ),
+          ],
+        ),
+      ),
+
+      // 3. Password input + Dark theme
+      _Scene(
+        'mobile_dark_password',
+        _portraitSize,
+        () => const _RealMobileDemo(
+          dark: true,
+          title: 'Account Sign In',
+          fields: [
+            _DemoFieldSpec(
+              label: 'Work Email',
+              initialText: 'alex.morgan@acme.dev',
+              type: VKeyboardType.email,
+            ),
+            _DemoFieldSpec(
+              label: 'Password',
+              initialText: 'correct-horse-92',
+              type: VKeyboardType.password,
+              obscureText: true,
+              autofocus: true,
+            ),
+          ],
+        ),
+      ),
+
+      // 4. Numeric & PIN keypad (Light theme)
+      _Scene(
+        'mobile_numeric_pin',
+        _portraitSize,
+        () => const _RealMobileDemo(
+          dark: false,
+          title: 'Confirm Payment',
+          fields: [
+            _DemoFieldSpec(
+              label: 'Amount (USD)',
+              initialText: '149.00',
+              type: VKeyboardType.decimal,
+            ),
+            _DemoFieldSpec(
+              label: 'Card PIN',
+              initialText: '4829',
+              type: VKeyboardType.pin,
+              obscureText: true,
+              autofocus: true,
+            ),
+          ],
+        ),
+      ),
+
+      // 5. Multilingual layout + runtime picker
+      _Scene(
+        'mobile_multilingual',
+        _portraitSize,
+        () => _RealMobileDemo(
+          dark: false,
+          title: 'Localization',
+          enabledLocales: const [
+            VKeyboardLocale.enUS,
+            VKeyboardLocale.deDE,
+            VKeyboardLocale.frFR,
+            VKeyboardLocale.jaJP,
+            VKeyboardLocale.koKR,
+            VKeyboardLocale.zhCN,
+          ],
+          defaultLocale: VKeyboardLocale.deDE,
+          fields: const [
+            _DemoFieldSpec(
+              label: 'Localized Greeting',
+              initialText: 'Grüße aus München',
+              type: VKeyboardType.standard,
+              autofocus: true,
+            ),
+          ],
+          onReady: (controller) {
+            controller.openLayoutPicker();
+          },
+        ),
+      ),
+
+      // 6. CJK IME candidate selection (zh_CN Pinyin)
+      _Scene(
+        'cjk_ime',
+        _portraitSize,
+        () => _RealMobileDemo(
+          dark: false,
+          title: 'Pinyin Input (zh_CN)',
+          enabledLocales: const [
+            VKeyboardLocale.enUS,
+            VKeyboardLocale.zhCN,
+            VKeyboardLocale.zhTW,
+            VKeyboardLocale.jaJP,
+          ],
+          defaultLocale: VKeyboardLocale.zhCN,
+          fields: const [
+            _DemoFieldSpec(
+              label: 'Message',
+              initialText: '今天 ',
+              type: VKeyboardType.standard,
+              autofocus: true,
+            ),
+          ],
+          onReady: (controller) {
+            for (final ch in ['n', 'i', 'h', 'a', 'o']) {
+              controller.handleKey(KeyData.char(ch));
+            }
+          },
+        ),
+      ),
+
+      // 7. Integrated Clipboard History panel
+      _Scene(
+        'mobile_clipboard',
+        _portraitSize,
+        () {
+          final now = DateTime.now();
+          final manager = ClipboardHistoryManager(
+            syncSystemClipboard: false,
+            storage: InMemoryClipboardHistoryStorage([
+              ClipboardHistoryItem(
+                id: '1',
+                text: 'https://pub.dev/packages/flutter_v_keyboard',
+                createdAt: now.subtract(const Duration(minutes: 2)),
+                isPinned: true,
+              ),
+              ClipboardHistoryItem(
+                id: '2',
+                text: 'flutter pub add flutter_v_keyboard',
+                createdAt: now.subtract(const Duration(minutes: 9)),
+                isPinned: false,
+              ),
+              ClipboardHistoryItem(
+                id: '3',
+                text: 'INV-2026-0418',
+                createdAt: now.subtract(const Duration(hours: 1)),
+                isPinned: false,
+              ),
+            ]),
+          );
+          return _RealMobileDemo(
+            dark: false,
+            title: 'Order Note',
+            clipboardHistory: manager,
+            fields: const [
+              _DemoFieldSpec(
+                label: 'Reference',
+                initialText: 'Order ',
+                type: VKeyboardType.standard,
+                autofocus: true,
+              ),
+            ],
+            onReady: (controller) {
+              controller.openClipboardHistory();
+            },
+          );
+        },
+      ),
+
+      // 8. Full Desktop Keyboard (100% Full-Size inside ExampleApp)
+      _Scene(
+        'desktop_keyboard',
+        const Size(1240, 790),
+        () => const ExampleApp(
+          initialTab: 3,
+          initialDarkMode: true,
+          initialSidebarVisible: false,
+          initialDesktopLayoutType: KeyboardLayoutType.layout100,
+          initialDesktopPlatform: DesktopKeyboardPlatform.windows,
+          initialLayoutId: 'en_US',
+          persistLayoutSelection: false,
+        ),
+        dpr: 1.5,
+        afterPump: (tester) async {
+          final field = tester.widget<VTextField>(find.byType(VTextField).first);
+          field.controller?.value = const TextEditingValue(
+            text: 'SELECT id, total FROM orders WHERE status = \'paid\';',
+            selection: TextSelection.collapsed(offset: 52),
+          );
+        },
+      ),
+
+      // 9. Responsive comparison across Phone, Tablet, and Desktop
+      _Scene(
+        'responsive_layouts',
+        const Size(1240, 720),
+        () => const _ResponsiveComparison(),
+        dpr: 1.5,
+      ),
+    ];
+
+// ---------------------------------------------------------------------------
+// Real VKeyboardScope + VTextField mobile demo wrapper
+// ---------------------------------------------------------------------------
+
+class _DemoFieldSpec {
+  const _DemoFieldSpec({
+    required this.label,
+    required this.initialText,
+    required this.type,
+    this.obscureText = false,
+    this.autofocus = false,
+  });
+
+  final String label;
+  final String initialText;
+  final VKeyboardType type;
+  final bool obscureText;
+  final bool autofocus;
+}
+
+class _RealMobileDemo extends StatefulWidget {
+  const _RealMobileDemo({
+    required this.dark,
+    required this.title,
+    required this.fields,
+    this.enabledLocales,
+    this.defaultLocale,
+    this.clipboardHistory,
+    this.onReady,
+  });
+
+  final bool dark;
+  final String title;
+  final List<_DemoFieldSpec> fields;
+  final List<VKeyboardLocale>? enabledLocales;
+  final VKeyboardLocale? defaultLocale;
+  final ClipboardHistoryManager? clipboardHistory;
+  final void Function(VKeyboardController controller)? onReady;
+
+  @override
+  State<_RealMobileDemo> createState() => _RealMobileDemoState();
+}
+
+class _RealMobileDemoState extends State<_RealMobileDemo> {
+  late final VKeyboardController _kbController;
+  late final List<TextEditingController> _textControllers;
+  late final List<FocusNode> _focusNodes;
+
+  @override
+  void initState() {
+    super.initState();
+    _kbController = VKeyboardController(
+      config: VKeyboardConfig(
+        enabledLocales: widget.enabledLocales ?? const [VKeyboardLocale.enUS],
+        defaultLocale: widget.defaultLocale,
+        persistLayoutSelection: false,
+        syncSystemClipboard: false,
+        enableClipboardHistory: true,
+      ),
+      clipboardHistory: widget.clipboardHistory ??
+          ClipboardHistoryManager(
+            storage: InMemoryClipboardHistoryStorage(),
+            syncSystemClipboard: false,
+          ),
+    );
+    _textControllers = widget.fields
+        .map((f) => TextEditingController(
+              text: f.initialText,
+            ))
+        .toList();
+    _focusNodes = widget.fields.map((_) => FocusNode()).toList();
+
+    for (var i = 0; i < widget.fields.length; i++) {
+      _textControllers[i].selection =
+          TextSelection.collapsed(offset: widget.fields[i].initialText.length);
+    }
+
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final autoIdx = widget.fields.indexWhere((f) => f.autofocus);
+      if (autoIdx >= 0) {
+        _focusNodes[autoIdx].requestFocus();
+      }
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        widget.onReady?.call(_kbController);
+      });
+    });
+  }
+
+  @override
+  void dispose() {
+    _kbController.dispose();
+    for (final c in _textControllers) {
+      c.dispose();
+    }
+    for (final f in _focusNodes) {
+      f.dispose();
+    }
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final isDark = widget.dark;
+    final kbTheme = isDark
+        ? VKeyboardTheme.dark(accentColor: _accent)
+        : VKeyboardTheme.light(accentColor: _accent);
+
+    final cardBg = isDark ? const Color(0xFF161B26) : Colors.white;
+    final scaffoldBg =
+        isDark ? const Color(0xFF0D1117) : const Color(0xFFF8FAFC);
+    final borderColor =
+        isDark ? const Color(0xFF283145) : const Color(0xFFCBD5E1);
+
+    return MaterialApp(
+      debugShowCheckedModeBanner: false,
+      theme: ThemeData(
+        brightness: isDark ? Brightness.dark : Brightness.light,
+        scaffoldBackgroundColor: scaffoldBg,
+        colorScheme: ColorScheme.fromSeed(
+          seedColor: _accent,
+          brightness: isDark ? Brightness.dark : Brightness.light,
+        ),
+        useMaterial3: true,
+      ),
+      builder: (context, child) => VKeyboardScope(
+        controller: _kbController,
+        theme: kbTheme,
+        config: _kbController.config,
+        child: child!,
+      ),
+      home: Scaffold(
+        backgroundColor: scaffoldBg,
+        appBar: AppBar(
+          toolbarHeight: 46,
+          backgroundColor: cardBg,
+          surfaceTintColor: Colors.transparent,
+          elevation: 0,
+          title: Text(
+            widget.title,
+            style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
+          ),
+          bottom: PreferredSize(
+            preferredSize: const Size.fromHeight(1),
+            child: Divider(height: 1, color: borderColor),
+          ),
+        ),
+        body: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 14, 16, 12),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              for (var i = 0; i < widget.fields.length; i++) ...[
+                Text(
+                  widget.fields[i].label,
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                    color: isDark ? Colors.white70 : const Color(0xFF475569),
+                  ),
+                ),
+                const SizedBox(height: 6),
+                VTextField(
+                  controller: _textControllers[i],
+                  focusNode: _focusNodes[i],
+                  keyboardType: widget.fields[i].type,
+                  obscureText: widget.fields[i].obscureText,
+                  style: const TextStyle(fontSize: 14),
+                  decoration: InputDecoration(
+                    isDense: true,
+                    contentPadding: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 11,
+                    ),
+                    filled: true,
+                    fillColor: cardBg,
+                    enabledBorder: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(8),
+                      borderSide: BorderSide(color: borderColor),
+                    ),
+                    focusedBorder: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(8),
+                      borderSide: const BorderSide(color: _accent, width: 1.6),
+                    ),
+                  ),
+                ),
+                if (i < widget.fields.length - 1) const SizedBox(height: 10),
+              ],
+            ],
           ),
         ),
       ),
     );
   }
-  await tester.pumpAndSettle();
-
-  final boundary =
-      key.currentContext!.findRenderObject()! as RenderRepaintBoundary;
-  final image = await boundary.toImage(pixelRatio: scene.dpr);
-  final bytes = await image.toByteData(format: ui.ImageByteFormat.png);
-  File('$_outDir/${scene.name}.png')
-      .writeAsBytesSync(bytes!.buffer.asUint8List());
-  // ignore: avoid_print
-  print('wrote $_outDir/${scene.name}.png');
 }
 
 // ---------------------------------------------------------------------------
-// Building blocks
+// Flat neutral responsive comparison (real KeyboardView + DesktopFullKeyboard)
 // ---------------------------------------------------------------------------
 
-VKeyboardTheme _theme(bool dark) => VKeyboardTheme.fromTheme(ThemeData(
-      colorSchemeSeed: _accent,
-      brightness: dark ? Brightness.dark : Brightness.light,
-      useMaterial3: true,
-    ));
+class _ResponsiveComparison extends StatelessWidget {
+  const _ResponsiveComparison();
 
-LinearGradient _bg(bool dark) => LinearGradient(
-      begin: Alignment.topLeft,
-      end: Alignment.bottomRight,
-      colors: dark
-          ? const [Color(0xFF0C0C12), Color(0xFF16161F)]
-          : const [Color(0xFFEEF2FF), Color(0xFFF7FAFF)],
+  @override
+  Widget build(BuildContext context) {
+    final phoneCtrl = VKeyboardController(
+      config: const VKeyboardConfig(persistLayoutSelection: false),
     );
+    final tabletCtrl = VKeyboardController(
+      config: const VKeyboardConfig(persistLayoutSelection: false),
+    );
+    final desktopCtrl = VKeyboardController(
+      config: const VKeyboardConfig(persistLayoutSelection: false),
+    );
+    final lightTheme = VKeyboardTheme.light(accentColor: _accent);
+    final abc = BuiltinLayouts.qwerty.rowsFor('abc');
 
-/// A static keyboard rendered from the real [KeyboardView].
-Widget _keyboard({
-  required List<List<KeyData>> rows,
-  required bool dark,
-  required double height,
-  double maxWidth = double.infinity,
-  void Function(VKeyboardController)? state,
-}) {
-  final controller = VKeyboardController();
-  state?.call(controller);
-  final metrics = KeyboardMetrics(
-    height: height,
-    maxWidth: maxWidth,
-    horizontalPadding: maxWidth.isFinite ? 8 : 5,
-    rowSpacing: 6,
-    formFactor:
-        maxWidth.isFinite ? DeviceFormFactor.desktop : DeviceFormFactor.phone,
-    isLandscape: false,
-  );
-  return KeyboardView(
-    controller: controller,
-    theme: _theme(dark),
-    metrics: metrics,
-    rows: rows,
-    bottomSafeArea: 0,
-  );
+    return MaterialApp(
+      debugShowCheckedModeBanner: false,
+      home: Scaffold(
+        backgroundColor: const Color(0xFFF1F5F9),
+        body: Padding(
+          padding: const EdgeInsets.all(20),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              // Phone viewport
+              SizedBox(
+                width: 310,
+                child: _ViewportCard(
+                  title: 'Mobile · Compact',
+                  subtitle: 'Phone QWERTY',
+                  child: Column(
+                    children: [
+                      const Expanded(
+                        child: Padding(
+                          padding: EdgeInsets.all(14),
+                          child: Column(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            children: [
+                              _StaticFieldPreview(
+                                label: 'To',
+                                value: 'team@acme.dev',
+                              ),
+                              SizedBox(height: 12),
+                              _StaticFieldPreview(
+                                label: 'Note',
+                                value: 'flutter_v_keyboard',
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                      KeyboardView(
+                        controller: phoneCtrl,
+                        theme: lightTheme,
+                        metrics: const KeyboardMetrics(
+                          height: 225,
+                          maxWidth: double.infinity,
+                          horizontalPadding: 4,
+                          rowSpacing: 5,
+                          formFactor: DeviceFormFactor.phone,
+                          isLandscape: false,
+                        ),
+                        rows: abc,
+                        bottomSafeArea: 0,
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+              const SizedBox(width: 16),
+              // Right column: Tablet on top, Desktop 87% TKL below
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Expanded(
+                      flex: 47,
+                      child: _ViewportCard(
+                        title: 'Tablet Landscape · Width-Capped & Centered',
+                        subtitle: '10"–11" balanced proportions',
+                        child: Column(
+                          children: [
+                            const Padding(
+                              padding: EdgeInsets.fromLTRB(16, 10, 16, 6),
+                              child: _StaticFieldPreview(
+                                label: 'Order Reference',
+                                value: 'PO-2026-8841',
+                              ),
+                            ),
+                            const Spacer(),
+                            KeyboardView(
+                              controller: tabletCtrl,
+                              theme: lightTheme,
+                              metrics: const KeyboardMetrics(
+                                height: 146,
+                                maxWidth: 620,
+                                horizontalPadding: 8,
+                                rowSpacing: 5,
+                                formFactor: DeviceFormFactor.tablet,
+                                isLandscape: true,
+                              ),
+                              rows: abc,
+                              bottomSafeArea: 0,
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 16),
+                    Expanded(
+                      flex: 53,
+                      child: _ViewportCard(
+                        title: 'Desktop · 87% TKL (DesktopFullKeyboard)',
+                        subtitle: 'Edge-to-edge F-row & navigation cluster',
+                        child: Column(
+                          children: [
+                            const Padding(
+                              padding: EdgeInsets.fromLTRB(16, 10, 16, 6),
+                              child: _StaticFieldPreview(
+                                label: 'Terminal Command',
+                                value: 'dart pub publish --dry-run',
+                              ),
+                            ),
+                            const Spacer(),
+                            Material(
+                              type: MaterialType.transparency,
+                              child: DesktopFullKeyboard(
+                                controller: desktopCtrl,
+                                layoutType: KeyboardLayoutType.layout87TKL,
+                                platform: DesktopKeyboardPlatform.windows,
+                                showHeader: false,
+                                isFullWidth: true,
+                                height: 185,
+                                themeData: DesktopKeyboardThemeData.light(
+                                  accentColor: _accent,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
 }
 
-/// A faux text field (premium styled) showing [text] with a blinking-style caret.
-Widget _field(
-  String text, {
-  required bool dark,
-  String? label,
-  bool obscure = false,
-  bool focused = true,
-  TextSelection? selection,
-  bool multiline = false,
-}) {
-  final display = obscure ? '•' * text.length : text;
-  final onSurface = dark ? Colors.white : const Color(0xFF1A1A22);
-  final fieldColor = dark ? const Color(0xFF1B1B23) : Colors.white;
+class _ViewportCard extends StatelessWidget {
+  const _ViewportCard({
+    required this.title,
+    required this.subtitle,
+    required this.child,
+  });
 
-  Widget content;
-  if (selection != null && !selection.isCollapsed && !obscure) {
-    final a = selection.start, b = selection.end;
-    content = RichText(
-      text: TextSpan(
-        style: TextStyle(fontSize: 17, color: onSurface),
+  final String title;
+  final String subtitle;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: const Color(0xFFCBD5E1)),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          TextSpan(text: text.substring(0, a)),
-          TextSpan(
-            text: text.substring(a, b),
-            style: TextStyle(
-                background: Paint()..color = _accent.withValues(alpha: 0.35)),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+            decoration: const BoxDecoration(
+              color: Color(0xFFF8FAFC),
+              border: Border(bottom: BorderSide(color: Color(0xFFE2E8F0))),
+            ),
+            child: Row(
+              children: [
+                Text(
+                  title,
+                  style: const TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w700,
+                    color: Color(0xFF0F172A),
+                  ),
+                ),
+                const Spacer(),
+                Text(
+                  subtitle,
+                  style: const TextStyle(
+                    fontSize: 11,
+                    color: Color(0xFF64748B),
+                  ),
+                ),
+              ],
+            ),
           ),
-          TextSpan(text: text.substring(b)),
+          Expanded(child: child),
         ],
       ),
     );
-  } else {
-    content = Row(
-      crossAxisAlignment: CrossAxisAlignment.center,
+  }
+}
+
+class _StaticFieldPreview extends StatelessWidget {
+  const _StaticFieldPreview({required this.label, required this.value});
+
+  final String label;
+  final String value;
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
       children: [
-        Flexible(
-          child: Text(
-            display.isEmpty ? '' : display,
-            maxLines: multiline ? 4 : 1,
-            overflow: TextOverflow.ellipsis,
-            style: TextStyle(fontSize: 17, color: onSurface, height: 1.4),
+        Text(
+          '$label:',
+          style: const TextStyle(
+            fontSize: 11.5,
+            fontWeight: FontWeight.w600,
+            color: Color(0xFF64748B),
           ),
         ),
-        if (focused)
-          Container(
-            width: 2,
-            height: 22,
-            margin: const EdgeInsets.only(left: 1),
-            color: _accent,
+        const SizedBox(width: 8),
+        Expanded(
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+            decoration: BoxDecoration(
+              color: const Color(0xFFF8FAFC),
+              borderRadius: BorderRadius.circular(6),
+              border: Border.all(color: _accent, width: 1.2),
+            ),
+            child: Text(
+              '$value|',
+              style: const TextStyle(
+                fontSize: 12.5,
+                color: Color(0xFF0F172A),
+                fontWeight: FontWeight.w500,
+              ),
+            ),
           ),
+        ),
       ],
     );
   }
-
-  return Column(
-    crossAxisAlignment: CrossAxisAlignment.start,
-    mainAxisSize: MainAxisSize.min,
-    children: [
-      if (label != null)
-        Padding(
-          padding: const EdgeInsets.only(left: 4, bottom: 6),
-          child: Text(label,
-              style: TextStyle(
-                  fontSize: 12,
-                  fontWeight: FontWeight.w600,
-                  color: onSurface.withValues(alpha: 0.6))),
-        ),
-      Container(
-        height: multiline ? 96 : 52,
-        alignment: multiline ? Alignment.topLeft : Alignment.centerLeft,
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
-        decoration: BoxDecoration(
-          color: fieldColor,
-          borderRadius: BorderRadius.circular(14),
-          border: Border.all(
-              color: focused ? _accent : onSurface.withValues(alpha: 0.12),
-              width: focused ? 2 : 1),
-          boxShadow: [
-            BoxShadow(
-                color: Colors.black.withValues(alpha: dark ? 0.4 : 0.06),
-                blurRadius: 16,
-                offset: const Offset(0, 6)),
-          ],
-        ),
-        child: content,
-      ),
-    ],
-  );
-}
-
-/// A phone-style screen: gradient bg, fields at the top, keyboard pinned bottom.
-Widget _phoneScreen({
-  required bool dark,
-  required List<Widget> fields,
-  required Widget keyboard,
-}) {
-  return DecoratedBox(
-    decoration: BoxDecoration(gradient: _bg(dark)),
-    child: Column(
-      children: [
-        Expanded(
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(20, 28, 20, 12),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                for (final f in fields) ...[f, const SizedBox(height: 16)],
-              ],
-            ),
-          ),
-        ),
-        keyboard,
-      ],
-    ),
-  );
-}
-
-/// Rounded device frame with soft shadow.
-Widget _deviceFrame(Widget child,
-    {double radius = 38, double bezel = 10, Color? bezelColor}) {
-  return Container(
-    decoration: BoxDecoration(
-      color: bezelColor ?? const Color(0xFF0B0B10),
-      borderRadius: BorderRadius.circular(radius),
-      boxShadow: [
-        BoxShadow(
-            color: Colors.black.withValues(alpha: 0.28),
-            blurRadius: 60,
-            spreadRadius: 2,
-            offset: const Offset(0, 30)),
-      ],
-    ),
-    padding: EdgeInsets.all(bezel),
-    child: ClipRRect(
-      borderRadius: BorderRadius.circular(radius - bezel),
-      child: child,
-    ),
-  );
-}
-
-// ---------------------------------------------------------------------------
-// Layout data (from the real package)
-// ---------------------------------------------------------------------------
-
-List<List<KeyData>> get _abc => BuiltinLayouts.qwerty.rowsFor('abc');
-List<List<KeyData>> get _sym => BuiltinLayouts.qwerty.rowsFor('123');
-List<List<KeyData>> _pin() =>
-    BuiltinLayouts.resolve(VKeyboardType.pin, numericAction: true)
-        .rowsFor('num');
-List<List<KeyData>> _multi() =>
-    BuiltinLayouts.resolve(VKeyboardType.multiline).rowsFor('abc');
-List<List<KeyData>> _desktop(double w) => DesktopLayouts.rows(w);
-
-void _shift(VKeyboardController c) =>
-    c.modifiers.toggleModifier(ModifierKey.shift);
-void _caps(VKeyboardController c) => c.modifiers.toggleLock(LockKey.capsLock);
-
-// ---------------------------------------------------------------------------
-// Scenes
-// ---------------------------------------------------------------------------
-
-const _phone = Size(390, 844);
-const _phoneLand = Size(844, 390);
-const _tablet = Size(820, 1180);
-const _wide = Size(1600, 900);
-
-List<_Scene> _scenes() => [
-      // ---- Hero ----
-      _Scene('hero', const Size(1280, 800),
-          () => const ExampleApp(initialTab: 0),
-          dpr: 1.5),
-
-      // ---- Mobile ----
-      _Scene('mobile_standard', _phone, () => _mobileStandard(false)),
-      _Scene('mobile_number', _phone, () => _mobileNumber()),
-      _Scene('mobile_password', _phone, () => _mobilePassword()),
-      _Scene('mobile_multiline', _phone, () => _mobileMultiline()),
-      _Scene('mobile_emoji', _phone, () => _mobileEmoji()),
-
-      // ---- Desktop ----
-      _Scene('desktop_keyboard', const Size(1280, 800),
-          () => const ExampleApp(initialTab: 3),
-          dpr: 1.5),
-
-      // ---- Themes ----
-      _Scene('light_theme', _phone, () => _mobileStandard(false)),
-      _Scene('dark_theme', _phone, () => _mobileStandard(true)),
-
-      // ---- Responsive ----
-      _Scene('responsive', _wide, () => _responsive(), dpr: 2),
-
-      // ---- Features ----
-      _Scene('feature_shift', _phone, () => _feature('Shift', _abc, _shift)),
-      _Scene(
-          'feature_capslock', _phone, () => _feature('Caps Lock', _abc, _caps)),
-      _Scene('feature_symbols', _phone, () => _feature('Symbols', _sym, null)),
-      _Scene('feature_selection', _phone, () => _featureSelection()),
-      _Scene('feature_focus', _phone, () => _featureFocus()),
-
-      // ---- Clipboard History ----
-      _Scene('clipboard_trigger', _phone, () => _clipboardTrigger()),
-      _Scene('clipboard_history', _phone, () => _clipboardHistory(query: '')),
-      _Scene('clipboard_search', _phone,
-          () => _clipboardHistory(query: 'flutter')),
-    ];
-
-Widget _mobileStandard(bool dark) => _phoneScreen(
-      dark: dark,
-      fields: [
-        _field('Hello world', dark: dark, label: 'Message'),
-      ],
-      keyboard: _keyboard(rows: _abc, dark: dark, height: 290, state: _shift),
-    );
-
-Widget _mobileNumber() => _phoneScreen(
-      dark: false,
-      fields: [_field('1234', dark: false, label: 'PIN', obscure: true)],
-      keyboard: _keyboard(rows: _pin(), dark: false, height: 300),
-    );
-
-Widget _mobilePassword() => _phoneScreen(
-      dark: true,
-      fields: [
-        _field('s3cr3tPass', dark: true, label: 'Password', obscure: true)
-      ],
-      keyboard: _keyboard(rows: _abc, dark: true, height: 290),
-    );
-
-Widget _mobileEmoji() => _phoneScreen(
-      dark: false,
-      fields: [_field('Nice work 🎉👏', dark: false, label: 'Message')],
-      keyboard: EmojiPanel(
-        controller: VKeyboardController(),
-        theme: _theme(false),
-        height: 300,
-        maxWidth: double.infinity,
-      ),
-    );
-
-Widget _mobileMultiline() => _phoneScreen(
-      dark: false,
-      fields: [
-        _field('Dear team,\nShipping the new release',
-            dark: false, label: 'Note', multiline: true),
-      ],
-      keyboard: _keyboard(rows: _multi(), dark: false, height: 290),
-    );
-
-Widget _desktopScene() {
-  const w = 1180.0;
-  final rows = _desktop(w);
-  final rowH = (w / 24).clamp(34.0, 58.0);
-  final h = rows.length * rowH + 6 * (rows.length - 1) + 16;
-  return DecoratedBox(
-    decoration: BoxDecoration(gradient: _bg(false)),
-    child: Column(
-      children: [
-        Expanded(
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(40, 36, 40, 16),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                const Text('v_keyboard · Desktop',
-                    style: TextStyle(
-                        fontSize: 22,
-                        fontWeight: FontWeight.w700,
-                        color: Color(0xFF1A1A22))),
-                const SizedBox(height: 20),
-                _field('The quick brown fox jumps over the lazy dog',
-                    dark: false, label: 'Editor'),
-              ],
-            ),
-          ),
-        ),
-        Center(
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: w),
-            child: _keyboard(rows: rows, dark: false, height: h, maxWidth: w),
-          ),
-        ),
-      ],
-    ),
-  );
-}
-
-Widget _feature(String title, List<List<KeyData>> rows,
-        void Function(VKeyboardController)? state) =>
-    _phoneScreen(
-      dark: false,
-      fields: [
-        _badge(title),
-        const SizedBox(height: 4),
-        _field('Type here', dark: false, label: title),
-      ],
-      keyboard: _keyboard(rows: rows, dark: false, height: 290, state: state),
-    );
-
-Widget _featureSelection() => _phoneScreen(
-      dark: false,
-      fields: [
-        _badge('Text selection'),
-        const SizedBox(height: 4),
-        _field('Select this text',
-            dark: false,
-            label: 'Selection',
-            selection: const TextSelection(baseOffset: 7, extentOffset: 11)),
-      ],
-      keyboard: _keyboard(rows: _abc, dark: false, height: 290),
-    );
-
-Widget _featureFocus() => _phoneScreen(
-      dark: false,
-      fields: [
-        _badge('Focus · TextInputAction.next'),
-        const SizedBox(height: 4),
-        _field('john', dark: false, label: 'First name', focused: false),
-        _field('', dark: false, label: 'Last name', focused: true),
-      ],
-      keyboard: _keyboard(rows: _abc, dark: false, height: 270),
-    );
-
-Widget _badge(String text) => Align(
-      alignment: Alignment.centerLeft,
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-        decoration: BoxDecoration(
-          color: _accent.withValues(alpha: 0.12),
-          borderRadius: BorderRadius.circular(30),
-          border: Border.all(color: _accent.withValues(alpha: 0.4)),
-        ),
-        child: Text(text,
-            style: const TextStyle(
-                color: _accent, fontWeight: FontWeight.w700, fontSize: 13)),
-      ),
-    );
-
-
-Widget _responsive() => DecoratedBox(
-      decoration: BoxDecoration(gradient: _bg(false)),
-      child: Padding(
-        padding: const EdgeInsets.all(60),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            const Text('Responsive everywhere',
-                style: TextStyle(
-                    fontSize: 40,
-                    fontWeight: FontWeight.w800,
-                    color: Color(0xFF15151E))),
-            const SizedBox(height: 8),
-            const Text('Phone · Landscape · Tablet · Desktop',
-                style: TextStyle(fontSize: 18, color: Color(0xFF4A4A57))),
-            const SizedBox(height: 30),
-            Expanded(
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.center,
-                children: [
-                  _miniDevice(190, 410, _phone, _abc, 150),
-                  const SizedBox(width: 28),
-                  _miniDevice(410, 200, _phoneLand, _abc, 110),
-                  const SizedBox(width: 28),
-                  _miniDevice(300, 430, _tablet, _abc, 170),
-                  const SizedBox(width: 28),
-                  Expanded(child: _miniDesktop()),
-                ],
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-
-Widget _miniDevice(
-    double w, double h, Size logical, List<List<KeyData>> rows, double kbH) {
-  return _deviceFrame(
-    radius: 26,
-    bezel: 7,
-    SizedBox(
-      width: w,
-      height: h,
-      child: FittedBox(
-        fit: BoxFit.fill,
-        child: SizedBox(
-          width: logical.width,
-          height: logical.height,
-          child: _phoneScreen(
-            dark: false,
-            fields: [_field('Aa', dark: false)],
-            keyboard: _keyboard(rows: rows, dark: false, height: kbH),
-          ),
-        ),
-      ),
-    ),
-  );
-}
-
-Widget _miniDesktop() => _deviceFrame(
-      radius: 16,
-      bezel: 8,
-      bezelColor: const Color(0xFF1A1A22),
-      AspectRatio(
-        aspectRatio: 16 / 10,
-        child: FittedBox(
-          fit: BoxFit.fill,
-          child: SizedBox(
-            width: 1280,
-            height: 760,
-            child: _desktopScene(),
-          ),
-        ),
-      ),
-    );
-
-Widget _clipboardTrigger() => _phoneScreen(
-      dark: false,
-      fields: [
-        _badge('Integrated Clipboard Trigger'),
-        const SizedBox(height: 4),
-        _field('flutter pub add flutter_v_keyboard',
-            dark: false, label: 'Active Field'),
-      ],
-      keyboard: _keyboard(rows: _abc, dark: false, height: 290),
-    );
-
-Widget _clipboardHistory({String query = ''}) {
-  final now = DateTime.now();
-  final storage = InMemoryClipboardHistoryStorage([
-    ClipboardHistoryItem(
-      id: 'clip_1',
-      text: 'flutter pub add flutter_v_keyboard',
-      createdAt: now.subtract(const Duration(minutes: 2)),
-      isPinned: true,
-    ),
-    ClipboardHistoryItem(
-      id: 'clip_2',
-      text: 'A customizable virtual keyboard for Flutter',
-      createdAt: now.subtract(const Duration(minutes: 15)),
-      isPinned: false,
-    ),
-    ClipboardHistoryItem(
-      id: 'clip_3',
-      text: 'https://pub.dev/packages/flutter_v_keyboard',
-      createdAt: now.subtract(const Duration(hours: 1)),
-      isPinned: false,
-    ),
-  ]);
-  final manager = ClipboardHistoryManager(
-    storage: storage,
-    syncSystemClipboard: false,
-  );
-  final controller = VKeyboardController(clipboardHistory: manager);
-
-  return _phoneScreen(
-    dark: false,
-    fields: [
-      _badge(query.isEmpty ? 'Clipboard History' : 'Search Clipboard'),
-      const SizedBox(height: 4),
-      _field('Tap any snippet to paste', dark: false, label: 'Target Field'),
-    ],
-    keyboard: ClipboardHistoryPanel(
-      controller: controller,
-      theme: _theme(false),
-      height: 310,
-      maxWidth: double.infinity,
-      initialQuery: query.isNotEmpty ? query : null,
-    ),
-  );
 }

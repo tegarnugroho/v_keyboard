@@ -1,17 +1,21 @@
 # virtual_keyboard_example
 
-A new Flutter project.
+Interactive example and showcase app for [`flutter_v_keyboard`](https://pub.dev/packages/flutter_v_keyboard).
 
-## Getting Started
+## Running the Example App
 
-This project is a starting point for a Flutter application.
+```bash
+cd example
+flutter run
+```
 
-A few resources to get you started if this is your first Flutter project:
+## Regenerating Package Screenshots
 
-- [Learn Flutter](https://docs.flutter.dev/get-started/learn-flutter)
-- [Write your first Flutter app](https://docs.flutter.dev/get-started/codelab)
-- [Flutter learning resources](https://docs.flutter.dev/reference/learning-resources)
+Package screenshots in [`../assets/showcase/`](../assets/showcase/) are generated directly from the real Flutter widgets using [`integration_test/showcase_test.dart`](integration_test/showcase_test.dart):
 
-For help getting started with Flutter development, view the
-[online documentation](https://docs.flutter.dev/), which offers tutorials,
-samples, guidance on mobile development, and a full API reference.
+```bash
+cd example
+flutter test integration_test/showcase_test.dart
+```
+
+The script loads Material icon and system/Roboto fonts into `flutter_test`, renders reproducible mobile, multilingual, CJK IME, clipboard history, desktop form-factor, and responsive scenes, and writes the resulting PNGs to `assets/showcase/`.

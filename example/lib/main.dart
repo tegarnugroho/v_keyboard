@@ -28,10 +28,22 @@ class ExampleApp extends StatefulWidget {
     super.key,
     this.initialTab = 0,
     this.initialDarkMode = true,
+    this.initialSidebarVisible = true,
+    this.initialKeyboardType = VKeyboardType.standard,
+    this.initialLayoutId,
+    this.initialDesktopLayoutType = KeyboardLayoutType.layout100,
+    this.initialDesktopPlatform = DesktopKeyboardPlatform.windows,
+    this.persistLayoutSelection = true,
   });
 
   final int initialTab;
   final bool initialDarkMode;
+  final bool initialSidebarVisible;
+  final VKeyboardType initialKeyboardType;
+  final String? initialLayoutId;
+  final KeyboardLayoutType initialDesktopLayoutType;
+  final DesktopKeyboardPlatform initialDesktopPlatform;
+  final bool persistLayoutSelection;
 
   @override
   State<ExampleApp> createState() => _ExampleAppState();
@@ -66,10 +78,12 @@ class _ExampleAppState extends State<ExampleApp> {
   @override
   Widget build(BuildContext context) {
     final keyboardTheme = _buildKeyboardTheme();
-    const config = VKeyboardConfig(
+    final config = VKeyboardConfig(
       enableClipboardHistory: true,
       syncSystemClipboard: true,
       enabledLocales: VKeyboardLocale.values,
+      defaultLayout: widget.initialLayoutId,
+      persistLayoutSelection: widget.persistLayoutSelection,
       showGlobeKey: false,
     );
 
@@ -124,6 +138,10 @@ class _ExampleAppState extends State<ExampleApp> {
       },
       home: ShowcasePlaygroundPage(
         initialTab: widget.initialTab,
+        initialSidebarVisible: widget.initialSidebarVisible,
+        initialKeyboardType: widget.initialKeyboardType,
+        initialDesktopLayoutType: widget.initialDesktopLayoutType,
+        initialDesktopPlatform: widget.initialDesktopPlatform,
         isDarkMode: _isDarkMode,
         onToggleDarkMode: _toggleDarkMode,
         accentColor: _accentColor,
@@ -151,6 +169,10 @@ class ShowcasePlaygroundPage extends StatefulWidget {
   const ShowcasePlaygroundPage({
     super.key,
     this.initialTab = 0,
+    this.initialSidebarVisible = true,
+    this.initialKeyboardType = VKeyboardType.standard,
+    this.initialDesktopLayoutType = KeyboardLayoutType.layout100,
+    this.initialDesktopPlatform = DesktopKeyboardPlatform.windows,
     required this.isDarkMode,
     required this.onToggleDarkMode,
     required this.accentColor,
@@ -160,6 +182,10 @@ class ShowcasePlaygroundPage extends StatefulWidget {
   });
 
   final int initialTab;
+  final bool initialSidebarVisible;
+  final VKeyboardType initialKeyboardType;
+  final KeyboardLayoutType initialDesktopLayoutType;
+  final DesktopKeyboardPlatform initialDesktopPlatform;
   final bool isDarkMode;
   final ValueChanged<bool> onToggleDarkMode;
   final AppAccentColor accentColor;
@@ -248,9 +274,12 @@ class _ShowcasePlaygroundPageState extends State<ShowcasePlaygroundPage> {
     super.initState();
     final tabIndex = widget.initialTab.clamp(0, _ActiveTab.values.length - 1);
     _currentTab = _ActiveTab.values[tabIndex];
-    if (_currentTab == _ActiveTab.desktop) {
-      _selectedType = VKeyboardType.desktop;
-    }
+    _isSidebarVisible = widget.initialSidebarVisible;
+    _selectedType = _currentTab == _ActiveTab.desktop
+        ? VKeyboardType.desktop
+        : widget.initialKeyboardType;
+    _desktopLayoutType = widget.initialDesktopLayoutType;
+    _desktopPlatform = widget.initialDesktopPlatform;
     _desktopFocusNode.addListener(_onDesktopFocusChanged);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _seedSampleClipboardItems();
@@ -574,33 +603,6 @@ class _ShowcasePlaygroundPageState extends State<ShowcasePlaygroundPage> {
   Widget _buildMacOsWindowHeader(bool isDark) {
     return Row(
       children: [
-        Container(
-          width: 12,
-          height: 12,
-          decoration: const BoxDecoration(
-            color: Color(0xFFFF5F56),
-            shape: BoxShape.circle,
-          ),
-        ),
-        const SizedBox(width: 8),
-        Container(
-          width: 12,
-          height: 12,
-          decoration: const BoxDecoration(
-            color: Color(0xFFFFBD2E),
-            shape: BoxShape.circle,
-          ),
-        ),
-        const SizedBox(width: 8),
-        Container(
-          width: 12,
-          height: 12,
-          decoration: const BoxDecoration(
-            color: Color(0xFF27C93F),
-            shape: BoxShape.circle,
-          ),
-        ),
-        const SizedBox(width: 16),
         Tooltip(
           message: _isSidebarVisible ? 'Hide sidebar' : 'Show sidebar',
           child: InkWell(
@@ -1396,15 +1398,127 @@ class _ShowcasePlaygroundPageState extends State<ShowcasePlaygroundPage> {
                           );
                         }
 
+                        final localeName = VKeyboardLayouts.getDisplayName(
+                          controller.currentLayoutId,
+                        );
+                        final statusChips = <String>[
+                          localeName,
+                          if (controller.currentPage.isNotEmpty)
+                            'Page: ${controller.currentPage}',
+                          if (controller.modifiers.capsLock)
+                            'CAPS'
+                          else if (controller.modifiers.shift)
+                            'SHIFT',
+                        ];
+
                         return TapRegion(
                           groupId: scope?.tapGroup ?? Object(),
-                          child: ColoredBox(
-                            color: theme.backgroundColor,
-                            child: Center(
-                              child: Padding(
-                                padding: const EdgeInsets.all(16.0),
-                                child: content,
-                              ),
+                          child: Container(
+                            color: isDark
+                                ? const Color(0xFF0F131C)
+                                : const Color(0xFFF8FAFC),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: [
+                                Expanded(
+                                  child: Padding(
+                                    padding: const EdgeInsets.all(20),
+                                    child: Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      mainAxisAlignment: MainAxisAlignment.end,
+                                      children: [
+                                        Wrap(
+                                          spacing: 8,
+                                          runSpacing: 6,
+                                          children: statusChips
+                                              .map(
+                                                (label) => Container(
+                                                  padding: const EdgeInsets
+                                                      .symmetric(
+                                                    horizontal: 10,
+                                                    vertical: 4,
+                                                  ),
+                                                  decoration: BoxDecoration(
+                                                    color: isDark
+                                                        ? const Color(
+                                                            0xFF1A2030)
+                                                        : Colors.white,
+                                                    borderRadius:
+                                                        BorderRadius.circular(
+                                                            6),
+                                                    border: Border.all(
+                                                      color: borderColor,
+                                                    ),
+                                                  ),
+                                                  child: Text(
+                                                    label,
+                                                    style: TextStyle(
+                                                      fontSize: 11,
+                                                      fontWeight:
+                                                          FontWeight.w600,
+                                                      color: isDark
+                                                          ? Colors.white70
+                                                          : Colors.black87,
+                                                    ),
+                                                  ),
+                                                ),
+                                              )
+                                              .toList(),
+                                        ),
+                                        const SizedBox(height: 12),
+                                        ValueListenableBuilder<TextEditingValue>(
+                                          valueListenable: _playgroundController,
+                                          builder: (context, val, _) {
+                                            final previewText = val.text.isEmpty
+                                                ? 'Focused input mirrors live here...'
+                                                : val.text;
+                                            return Container(
+                                              width: double.infinity,
+                                              padding:
+                                                  const EdgeInsets.symmetric(
+                                                horizontal: 14,
+                                                vertical: 12,
+                                              ),
+                                              decoration: BoxDecoration(
+                                                color: cardBg,
+                                                borderRadius:
+                                                    BorderRadius.circular(10),
+                                                border: Border.all(
+                                                    color: borderColor),
+                                              ),
+                                              child: Text(
+                                                previewText,
+                                                maxLines: 2,
+                                                overflow: TextOverflow.ellipsis,
+                                                style: TextStyle(
+                                                  fontSize: 14,
+                                                  color: val.text.isEmpty
+                                                      ? (isDark
+                                                          ? Colors.white38
+                                                          : Colors.black38)
+                                                      : (isDark
+                                                          ? Colors.white
+                                                          : Colors.black87),
+                                                ),
+                                              ),
+                                            );
+                                          },
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                ),
+                                Container(
+                                  width: double.infinity,
+                                  color: theme.backgroundColor,
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 12,
+                                    vertical: 10,
+                                  ),
+                                  child: Center(child: content),
+                                ),
+                              ],
                             ),
                           ),
                         );
@@ -2183,8 +2297,8 @@ class _ShowcasePlaygroundPageState extends State<ShowcasePlaygroundPage> {
                       focusNode: _desktopFocusNode,
                       keyboardType: VKeyboardType.desktop,
                       textInputAction: TextInputAction.newline,
-                      maxLines: 4,
-                      minLines: 3,
+                      maxLines: 3,
+                      minLines: 2,
                       style: const TextStyle(
                         fontFamily: 'monospace',
                         fontSize: 14,
