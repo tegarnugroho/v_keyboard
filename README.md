@@ -50,7 +50,7 @@ Or add the dependency manually in `pubspec.yaml`:
 
 ```yaml
 dependencies:
-  flutter_v_keyboard: ^0.3.7
+  flutter_v_keyboard: ^0.3.8
 ```
 
 ## Quick Start

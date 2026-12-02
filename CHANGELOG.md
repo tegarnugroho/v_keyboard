@@ -1,3 +1,13 @@
+## 0.3.8
+
+- **Documentation Refactor & Topic Guides (`doc/`)**:
+  - Streamlined root `README.md` into a concise, pub.dev-compatible package landing page with curated showcase previews, quick-start code, essential usage examples, and external links.
+  - Organized detailed guides under `doc/`: `getting-started.md`, `keyboard-types.md`, `internationalization.md`, `desktop-keyboard.md`, `customization.md`, `clipboard-history.md`, and `architecture.md`.
+- **Showcase Screenshots & Example App Updates**:
+  - Replaced outdated/oversized showcase images in `assets/showcase/` with 9 curated, crisp PNG screenshots captured from live package widget rendering (`hero_playground.png`, `mobile_standard.png`, `mobile_dark_password.png`, `mobile_numeric_pin.png`, `mobile_multilingual.png`, `cjk_ime.png`, `mobile_clipboard.png`, `desktop_keyboard.png`, and `responsive_layouts.png`), reducing showcase package size.
+  - Updated `pubspec.yaml` `screenshots` metadata and automated repeatable capture in `example/integration_test/showcase_test.dart` (documented in `example/README.md`).
+  - Refined `example/lib/main.dart` playground preview framing, desktop toolbar, and deterministic startup options.
+
 ## 0.3.7
 
 - **MacBook & Laptop Viewport Sizing Fix (`KeyboardMetrics.isLargeDesktopDisplay`)**:
